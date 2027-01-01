@@ -19,7 +19,7 @@ MODEL_GROWTH = {
 
 
 class ForecastingScenarioEngine:
-    """Scenario simulator inspired by XGBoost, LSTM, and Prophet workflows."""
+    """Deterministic projection. Legacy model IDs select fixed growth assumptions."""
 
     def simulate(
         self,
