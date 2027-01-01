@@ -8,7 +8,8 @@ const DEFAULT_TIMEOUT = 8000;
 
 function getToken() {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    const token = localStorage.getItem(TOKEN_KEY);
+    return token === 'demo-token' ? null : token;
   } catch {
     return null;
   }
@@ -271,7 +272,7 @@ export async function deleteFinancialMonthAPI(monthStr) {
 export async function saveCategoryFeedbackAPI(merchant, category, subcategory = null) {
   return request('/financial/categorize/feedback', {
     method: 'POST',
-    auth: false,
+    auth: true,
     body: { merchant, category, subcategory },
   });
 }

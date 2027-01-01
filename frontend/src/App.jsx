@@ -77,20 +77,20 @@ export default function App() {
         backendOnline={backendOnline}
         monthsCount={months.length}
         onQuickDemo={handleQuickDemo}
-        isSeeded={Boolean(user?.isDemo || months?.length === demoMonths?.length || localStorage.getItem('fintwinai:token') === 'demo-token')}
+        isSeeded={Boolean(user?.isDemo || localStorage.getItem('fintwinai:token') === 'demo-token')}
       />
 
       <main className={`main-content-outlet ${isChat ? 'chat-page-active' : ''}`}>
         <ErrorBoundary>
           <Suspense fallback={<PageFallback />}>
             <Routes>
-              <Route path="/" element={<LandingPage {...commonProps} />} />
+              <Route path="/" element={<LandingPage {...commonProps} user={user} />} />
               <Route path="/dashboard" element={<DashboardPage {...commonProps} />} />
               <Route path="/login" element={<AuthPage user={user} setUser={setUser} setMonths={setMonths} demoMonths={demoMonths} />} />
               <Route path="/auth" element={<AuthPage user={user} setUser={setUser} setMonths={setMonths} demoMonths={demoMonths} />} />
               <Route path="/chat" element={<ChatPage {...commonProps} />} />
               <Route path="/scenarios" element={<ScenariosPage {...commonProps} />} />
-              <Route path="/records" element={<RecordsPage {...commonProps} />} />
+              <Route path="/records" element={<RecordsPage {...commonProps} user={user} />} />
               <Route path="/agents" element={<AgentsPage {...commonProps} />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
