@@ -101,9 +101,11 @@ async def test_forecast_scenario_invalid_model(async_client: AsyncClient, sample
     assert resp.status_code == 422
 
 
-async def test_personalization_export_endpoint(async_client: AsyncClient, sample_months_payload: list):
+async def test_personalization_export_endpoint(async_client: AsyncClient, sample_months_payload: list, user_a, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    assert (await async_client.post("/training/personalization-export", json={"months":sample_months_payload})).status_code == 401
     with tempfile.TemporaryDirectory() as tmp_dir:
-        resp = await async_client.post("/training/personalization-export", json={
+        resp = await async_client.post("/training/personalization-export", headers=user_a["headers"], json={
             "months": sample_months_payload,
             "output_dir": tmp_dir,
         })
@@ -111,3 +113,5 @@ async def test_personalization_export_endpoint(async_client: AsyncClient, sample
         data = resp.json()
         assert data["status"] == "ok"
         assert os.path.exists(data["output_path"])
+        assert os.path.dirname(data["output_path"]) == os.path.join("artifacts", "exports", user_a["id"])
+        assert os.listdir(tmp_dir) == []
