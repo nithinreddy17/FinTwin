@@ -33,7 +33,7 @@ class Settings:
     dataset_dir: str = _resolve_path(os.getenv("DATASET_DIR", "Datasets"))
     agent_artifacts_dir: str = _resolve_path(os.getenv("AGENT_ARTIFACTS_DIR", "artifacts/agent_models"))
     db_connection_string: str = os.getenv("DB_CONNECTION_STRING", "sqlite+aiosqlite:///./fintwin.db")
-    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "") if os.getenv("ALLOW_EXTERNAL_AI") == "1" else ""
     usd_to_inr_rate: float = float(os.getenv("USD_TO_INR_RATE", "95.91"))
     jwt_secret: str = os.getenv("JWT_SECRET")
     jwt_algorithm: str = "HS256"

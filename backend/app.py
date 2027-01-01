@@ -6,6 +6,10 @@ import uuid as _uuid
 
 from database import init_db, close_db, get_db_session, save_chat_message, create_conversation, get_conversation, update_conversation_title
 from sqlalchemy.ext.asyncio import AsyncSession
+from auth.jwt import get_current_user_optional, get_current_user
+from pathlib import Path
+from config import settings
+from fastapi import HTTPException
 from auth.routes import router as auth_router
 from api.financial import router as financial_router
 from api.chat import router as chat_router
@@ -24,7 +28,7 @@ from pydantic import BaseModel
 
 class ChatStreamRequest(BaseModel):
     question: str
-    months: list
+    months: list[FinancialMonth]
     model: str = "xgboost"
     scenario: str = "baseline"
     horizon: int = 12
@@ -34,6 +38,8 @@ class ChatStreamRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if not settings.jwt_secret or len(settings.jwt_secret.strip()) < 32:
+        raise RuntimeError("Set JWT_SECRET to at least 32 random characters.")
     await init_db()
     yield
     await close_db()
@@ -197,21 +203,25 @@ def chat_with_twin(request: ChatRequest):
 @app.post("/chat/stream")
 async def chat_stream_with_twin(
     request: ChatStreamRequest,
+    user=Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db_session),
 ):
     import asyncio
     import json as _json
-    from schemas import FinancialMonth as FMSchema
-
-    months_parsed = []
-    for m in request.months:
-        if isinstance(m, dict):
-            try:
-                months_parsed.append(FMSchema(**m))
-            except Exception:
-                pass
-        else:
-            months_parsed.append(m)
+    user_uid = user.id if user else None
+    if (request.user_id or request.conversation_id) and not user:
+        raise HTTPException(401, "Sign in to save chat.")
+    if request.user_id and request.user_id != str(user_uid):
+        raise HTTPException(403, "Account mismatch.")
+    conv_id = None
+    if request.conversation_id:
+        try:
+            conv_id = _uuid.UUID(request.conversation_id)
+        except ValueError:
+            raise HTTPException(422, "Invalid conversation ID.") from None
+        if not await get_conversation(db, conv_id, user_uid):
+            raise HTTPException(404, "Conversation not found.")
+    months_parsed = request.months
 
     result = collaborative_system.run(
         months=months_parsed,
@@ -249,25 +259,15 @@ async def chat_stream_with_twin(
 
     full_answer = ensure_inr(grounded["answer"])
 
-    # Resolve or auto-create conversation for DB persistence
-    conv_id = None
-    user_uid = None
-    if request.user_id:
-        try:
-            user_uid = _uuid.UUID(request.user_id)
-            if request.conversation_id:
-                try:
-                    conv_id = _uuid.UUID(request.conversation_id)
-                except (ValueError, TypeError):
-                    pass
-            if conv_id is None:
-                first_words = " ".join(request.question.split()[:6])
-                new_conv = await create_conversation(db, user_uid, title=first_words or "New Chat")
-                conv_id = new_conv.id
-            await save_chat_message(db, user_uid, "user", request.question, conversation_id=conv_id)
-            await db.commit()
-        except Exception:
-            pass  # Never block streaming due to DB errors
+    if user_uid and (request.user_id or conv_id):
+        first_words = " ".join(request.question.split()[:6])
+        if conv_id is None:
+            conv_id = (await create_conversation(db, user_uid, title=first_words or "New Chat")).id
+        await save_chat_message(db, user_uid, "user", request.question, conversation_id=conv_id)
+        metric = (grounded.get("viz_payload") or {}).get("metric")
+        await save_chat_message(db, user_uid, "assistant", full_answer, metric=metric, conversation_id=conv_id)
+        await update_conversation_title(db, conv_id, user_uid, first_words)
+        await db.commit()
 
     async def event_generator():
         start_evt = _json.dumps({
@@ -301,28 +301,16 @@ async def chat_stream_with_twin(
         yield f"data: {_json.dumps(meta_payload)}\n\n"
         yield 'data: {"type": "done"}\n\n'
 
-        # Persist assistant message after stream completes using a fresh session
-        if user_uid and conv_id:
-            try:
-                from database import get_db_session
-                db_gen = app.dependency_overrides.get(get_db_session, get_db_session)()
-                async for session in db_gen:
-                    metric = (grounded.get("viz_payload") or {}).get("metric")
-                    await save_chat_message(session, user_uid, "assistant", full_answer, metric=metric, conversation_id=conv_id)
-                    first_words = " ".join(request.question.split()[:6])
-                    await update_conversation_title(session, conv_id, user_uid, first_words)
-                    await session.commit()
-            except Exception:
-                pass
-
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @app.post("/training/personalization-export")
-def personalization_export(request: PersonalizedTrainingRequest):
+def personalization_export(request: PersonalizedTrainingRequest, user=Depends(get_current_user)):
+    # Retain output_dir in the request for old clients. Only the server picks a destination.
+    target = Path("artifacts") / "exports" / str(user.id) / f"{_uuid.uuid4()}.jsonl"
     path = export_personalization_data(
         months=request.months,
-        output_path=f"{request.output_dir}/personalization.jsonl",
+        output_path=str(target),
     )
     return {
         "status": "ok",
