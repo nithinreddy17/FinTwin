@@ -8,7 +8,6 @@ import {
   renameConversationAPI,
   deleteConversationAPI,
   fetchConversationMessagesAPI,
-  saveChatMessageAPI,
   clearChatMessagesAPI,
   fetchSuggestedPromptsAPI,
   fetchFinancialMonthsAPI,
@@ -66,37 +65,29 @@ function getLocalSuggestedPrompts(profile) {
   return prompts.slice(0, 4);
 }
 
-function isSeededDemoLedger(records) {
-  if (!Array.isArray(records) || records.length !== demoMonths.length) return false;
-  return demoMonths.every((demoMonth) => {
-    const record = records.find((item) => item.month === demoMonth.month);
-    return record && Object.keys(demoMonth).every((key) => record[key] === demoMonth[key]);
-  });
+export function FinTwinProvider({ children }) {
+  const [user, changeUser] = useState(() => loadStoredValue(STORAGE_KEYS.user, null));
+  const setUser = (next) => {
+    storeValue(STORAGE_KEYS.user, next);
+    changeUser(next);
+  };
+  const key = user ? (user.isDemo ? 'demo' : 'account:' + user.email) : 'guest';
+  return <AccountProvider key={key} user={user} setUser={setUser}>{children}</AccountProvider>;
 }
 
-export function FinTwinProvider({ children }) {
+// A change of account must discard pending UI state, including old chat responses.
+// Signed-in records come from the API. Never seed them from legacy browser keys.
+function AccountProvider({ children, user, setUser }) {
   const navigate = useNavigate();
-
-  const [user, setUser] = useState(() => loadStoredValue(STORAGE_KEYS.user, null));
-  const [months, setMonths] = useState(() => {
-    const saved = loadStoredValue(STORAGE_KEYS.months, null);
-    return saved && saved.length > 0 && !isSeededDemoLedger(saved) ? saved : [];
-  });
-  const [chat, setChat] = useState(() => {
-    const raw = loadStoredValue(STORAGE_KEYS.chat, []);
-    return Array.isArray(raw) ? raw.map((m) => ({ ...m, text: ensureRupees(m.text) })) : [];
-  });
-  const [conversations, setConversations] = useState(() => {
-    return loadStoredValue('fintwinai:conversations', [
-      { id: 'default', title: 'Main Advisory Thread', updatedAt: new Date().toISOString(), messageCount: 0 }
-    ]);
-  });
-  const [currentConversationId, setCurrentConversationId] = useState(() => {
-    return loadStoredValue('fintwinai:current_conv_id', 'default');
-  });
-  const [chatByConv, setChatByConv] = useState(() => {
-    return loadStoredValue('fintwinai:chat_by_conv', {});
-  });
+  const [months, setMonths] = useState(() => user?.isDemo
+    ? demoMonths.map(m => ({ ...m, id: m.month }))
+    : user ? [] : loadStoredValue('fintwinai:guest:months', []));
+  const [chat, setChat] = useState([]);
+  const [conversations, setConversations] = useState(() => [
+    { id: 'default', title: 'Main Advisory Thread', updatedAt: new Date().toISOString(), messageCount: 0 }
+  ]);
+  const [currentConversationId, setCurrentConversationId] = useState('default');
+  const [chatByConv, setChatByConv] = useState({});
 
   const [theme, setTheme] = useState(() => loadStoredValue(STORAGE_KEYS.theme, 'light'));
   const [question, setQuestion] = useState('');
@@ -113,13 +104,10 @@ export function FinTwinProvider({ children }) {
   const [remotePrompts, setRemotePrompts] = useState(null);
 
   const abortControllerRef = useRef(null);
-
-  useEffect(() => storeValue(STORAGE_KEYS.user, user), [user]);
-  useEffect(() => storeValue(STORAGE_KEYS.months, months), [months]);
-  useEffect(() => storeValue(STORAGE_KEYS.chat, chat), [chat]);
-  useEffect(() => storeValue('fintwinai:conversations', conversations), [conversations]);
-  useEffect(() => storeValue('fintwinai:current_conv_id', currentConversationId), [currentConversationId]);
-  useEffect(() => storeValue('fintwinai:chat_by_conv', chatByConv), [chatByConv]);
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
+  useEffect(() => {
+    if (!user) storeValue('fintwinai:guest:months', months);
+  }, [months, user]);
 
   useEffect(() => {
     storeValue(STORAGE_KEYS.theme, theme);
@@ -129,7 +117,7 @@ export function FinTwinProvider({ children }) {
 
   // Sync conversations and active thread from backend when logged in
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.isDemo) return;
     let isMounted = true;
     async function syncConvs() {
       try {
@@ -200,7 +188,7 @@ export function FinTwinProvider({ children }) {
   }, [backendOnline, months]);
 
   useEffect(() => {
-    if (!user || !backendOnline) return;
+    if (!user || user.isDemo || !backendOnline) return;
     let isMounted = true;
 
     async function loadFinancialMonths() {
@@ -306,7 +294,7 @@ export function FinTwinProvider({ children }) {
   // Conversation operations with backend API synchronization and per-thread persistence
   const createNewConversation = async (title = 'New Conversation') => {
     let newId = `conv-${Date.now()}`;
-    if (user && backendOnline) {
+    if (user && !user.isDemo && backendOnline) {
       try {
         const res = await createConversationAPI(title);
         if (res?.id) newId = res.id;
@@ -330,7 +318,7 @@ export function FinTwinProvider({ children }) {
 
   const renameConversation = async (id, newTitle) => {
     const cleanTitle = newTitle.trim() || 'Untitled';
-    if (user && backendOnline && !id.startsWith('conv-') && id !== 'default') {
+    if (user && !user.isDemo && backendOnline && !id.startsWith('conv-') && id !== 'default') {
       try {
         await renameConversationAPI(id, cleanTitle);
       } catch {
@@ -343,7 +331,7 @@ export function FinTwinProvider({ children }) {
   };
 
   const deleteConversation = async (id) => {
-    if (user && backendOnline && !id.startsWith('conv-') && id !== 'default') {
+    if (user && !user.isDemo && backendOnline && !id.startsWith('conv-') && id !== 'default') {
       try {
         await deleteConversationAPI(id);
       } catch {
@@ -380,7 +368,7 @@ export function FinTwinProvider({ children }) {
     setCurrentConversationId(id);
     const cached = chatByConv[id] || [];
     setChat(cached);
-    if (user && backendOnline && !id.startsWith('conv-') && id !== 'default') {
+    if (user && !user.isDemo && backendOnline && !id.startsWith('conv-') && id !== 'default') {
       try {
         const msgs = await fetchConversationMessagesAPI(id);
         if (Array.isArray(msgs)) {
@@ -406,7 +394,7 @@ export function FinTwinProvider({ children }) {
       setChat([]);
       setChatByConv((prev) => ({ ...prev, [currentConversationId]: [] }));
       clearActiveViz();
-      if (user && backendOnline && !currentConversationId.startsWith('conv-') && currentConversationId !== 'default') {
+      if (user && !user.isDemo && backendOnline && !currentConversationId.startsWith('conv-') && currentConversationId !== 'default') {
         clearChatMessagesAPI().catch(() => {});
       }
     }
@@ -424,7 +412,7 @@ export function FinTwinProvider({ children }) {
 
     // Resolve real backend conversation if user is online and logged in
     let effectiveConvId = currentConversationId;
-    if (user && backendOnline && (effectiveConvId === 'default' || effectiveConvId.startsWith('conv-'))) {
+    if (user && !user.isDemo && backendOnline && (effectiveConvId === 'default' || effectiveConvId.startsWith('conv-'))) {
       try {
         const initialTitle = text.length > 38 ? `${text.slice(0, 38)}...` : text;
         const res = await createConversationAPI(initialTitle);
@@ -457,15 +445,6 @@ export function FinTwinProvider({ children }) {
     setLoading(true);
     setIsStreaming(true);
 
-    // Persist user message to backend database if online
-    if (user && backendOnline && !effectiveConvId.startsWith('conv-') && effectiveConvId !== 'default') {
-      saveChatMessageAPI({
-        role: 'user',
-        content: text,
-        conversation_id: effectiveConvId,
-      }).catch((err) => console.warn('Could not persist user message:', err));
-    }
-
     // Auto-update conversation title if it's currently default/new
     const autoTitle = text.length > 38 ? `${text.slice(0, 38)}...` : text;
     setConversations((prev) =>
@@ -476,7 +455,7 @@ export function FinTwinProvider({ children }) {
         return c;
       })
     );
-    if (user && backendOnline && !effectiveConvId.startsWith('conv-') && effectiveConvId !== 'default') {
+    if (user && !user.isDemo && backendOnline && !effectiveConvId.startsWith('conv-') && effectiveConvId !== 'default') {
       renameConversationAPI(effectiveConvId, autoTitle).catch(() => {});
     }
 
@@ -549,8 +528,9 @@ export function FinTwinProvider({ children }) {
         graphSpan,
         'xgboost',
         'baseline',
-        effectiveConvId || null,
-        user?.id ? String(user.id) : null,
+        user && !user.isDemo && effectiveConvId !== 'default' && !effectiveConvId.startsWith('conv-')
+          ? effectiveConvId : null,
+        null,
       );
 
       setBackendOnline(true);
@@ -614,17 +594,6 @@ export function FinTwinProvider({ children }) {
       setChatByConv((p) => ({ ...p, [effectiveConvId]: updated }));
       return updated;
     });
-
-    // Persist assistant message to backend database if online
-    if (user && backendOnline && !effectiveConvId.startsWith('conv-') && effectiveConvId !== 'default') {
-      saveChatMessageAPI({
-        role: 'assistant',
-        content: finalAnswer,
-        metric: finalMsg.metric,
-        title: finalMsg.title,
-        conversation_id: effectiveConvId,
-      }).catch((err) => console.warn('Could not persist assistant message:', err));
-    }
 
     if (finalMsg.vizPayload) {
       setActiveViz(finalMsg.vizPayload);
