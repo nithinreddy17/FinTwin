@@ -1,8 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from decimal import Decimal, InvalidOperation
 from typing import List, Optional, Any, Dict
 import uuid
+from database.models import MerchantRule
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from starlette.responses import Response
 import json
 from datetime import datetime
 
@@ -15,7 +20,7 @@ router = APIRouter(prefix="/financial", tags=["financial"])
 
 
 class FinancialMonthCreate(BaseModel):
-    month: str = Field(..., pattern=r"^\d{4}-\d{2}$")
+    month: str = Field(..., pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     active_income: float = Field(default=0, ge=0)
     passive_income: float = Field(default=0, ge=0)
     credit_score: int = Field(default=0, ge=0, le=900)
@@ -24,6 +29,20 @@ class FinancialMonthCreate(BaseModel):
     miscellaneous_charges: float = Field(default=0, ge=0)
     money_spent: float = Field(default=0, ge=0)
     transactions: Optional[List[Dict[str, Any]]] = None
+
+
+    @field_validator("active_income", "passive_income", "emi_monthly", "miscellaneous_charges",
+                     "money_spent", "loans_outstanding", mode="before")
+    @classmethod
+    def validate_rupees(cls, value):
+        try:
+            amount = Decimal(str(value))
+            if (not amount.is_finite() or amount < 0 or amount >= 10**10
+                    or amount != amount.quantize(Decimal("0.01"))):
+                raise ValueError("Expected INR within Numeric(12,2).")
+        except InvalidOperation:
+            raise ValueError("Invalid INR amount.") from None
+        return value
 
 
 class FinancialMonthResponse(BaseModel):
@@ -107,18 +126,29 @@ async def delete_month(
 # -------------------------------------------------------------
 @router.post("/ingest")
 async def ingest_statement(
+    response: Response,
     file: UploadFile = File(...),
+    user: Optional[User] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db_session),
     password: Optional[str] = Form(None),
 ):
     """Parses, decrypts, categorizes, and aggregates Indian Bank Statement PDF or UPI CSV."""
-    file_bytes = await file.read()
+    response.headers["Cache-Control"] = "no-store"
+    limit = 5 * 1024 * 1024
+    file_bytes = await file.read(limit + 1)
+    if len(file_bytes) > limit:
+        raise HTTPException(413, "Please use a statement up to 5 MiB.")
+    rules = {}
+    if user:
+        records = await db.scalars(select(MerchantRule).where(MerchantRule.user_id == user.id))
+        rules = {r.pattern: json.loads(r.payload) for r in sorted(records, key=lambda r: (-len(r.pattern), r.pattern))}
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     result = await bank_statement_parser.ingest_file(
         file_bytes=file_bytes,
         filename=file.filename or "statement.pdf",
-        password=password,
+        password=password, rules=rules,
     )
     return result
 
@@ -139,18 +169,27 @@ async def get_sample_statement(statement_type: str):
 
 
 class CategoryFeedbackRequest(BaseModel):
-    merchant: str = Field(..., min_length=1)
+    merchant: str = Field(..., min_length=1, max_length=160)
     category: str = Field(..., min_length=1)
-    subcategory: Optional[str] = None
+    subcategory: Optional[str] = Field(None, max_length=160)
 
 
 @router.post("/categorize/feedback")
-async def record_category_feedback(payload: CategoryFeedbackRequest):
-    """Registers user category correction into adaptive rules memory."""
-    from services.categorizer import categorizer
-    result = categorizer.record_user_feedback(
-        merchant_pattern=payload.merchant,
-        category=payload.category,
-        subcategory=payload.subcategory,
-    )
+async def record_category_feedback(payload: CategoryFeedbackRequest, user: User = Depends(get_current_user),
+                                   db: AsyncSession = Depends(get_db_session)):
+    from services.categorizer import CategorizationEngine
+    result = CategorizationEngine().record_user_feedback(payload.merchant, payload.category, payload.subcategory)
+    if result["status"] != "success" or len(result["pattern"]) > 160:
+        raise HTTPException(422, "Invalid merchant or category.")
+    key = (user.id, result["pattern"])
+    record = await db.get(MerchantRule, key)
+    if record is None:
+        record = MerchantRule(user_id=user.id, pattern=key[1])
+        db.add(record)
+    record.payload = json.dumps(result["rule"])
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "Correction changed concurrently. Retry.") from None
     return result
