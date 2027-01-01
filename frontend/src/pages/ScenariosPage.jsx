@@ -144,7 +144,7 @@ export default function ScenariosPage({
       {/* Controls Bar: Model & Horizon & Metric */}
       <div className="simulation-toolbar">
         <div className="toolbar-group">
-          <span className="toolbar-label">AI Model:</span>
+          <span className="toolbar-label">Expense growth</span>
           <div className="pill-selector">
             {MODEL_OPTIONS.map((m) => (
               <button
@@ -244,11 +244,11 @@ export default function ScenariosPage({
         <div className="impact-card">
           <div className="impact-card-header">
             <span className="impact-icon">🧠</span>
-            <span className="impact-title">Model Confidence</span>
+            <span className="impact-title">Projection method</span>
           </div>
-          <div className="impact-value">94.8%</div>
+          <div className="impact-value">Scenario</div>
           <p className="impact-sub">
-            Engineered via {selectedModel.toUpperCase()} calibrated on your history
+            Fixed growth assumption with a separate inflation adjustment
           </p>
         </div>
       </div>
@@ -333,7 +333,7 @@ export default function ScenariosPage({
           <span className="bot-avatar-badge">💡</span>
           <div>
             <h3>Explainable AI Twin Analysis</h3>
-            <span className="engine-tag">ForecastingScenarioEngine • {selectedModel.toUpperCase()}</span>
+            <span className="engine-tag">ForecastingScenarioEngine • {MODEL_OPTIONS.find(m => m.id === selectedModel)?.name}</span>
           </div>
         </div>
         <div className="explanation-body">
