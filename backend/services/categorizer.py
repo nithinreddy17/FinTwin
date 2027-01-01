@@ -193,32 +193,12 @@ class CategorizationEngine:
             for pattern, category, subcategory, confidence in DETERMINISTIC_RULES
         ]
         self.groq_service = GroqService()
-        self.adaptive_rules = self._load_adaptive_rules()
-
-    def _load_adaptive_rules(self) -> Dict[str, Dict[str, Any]]:
-        try:
-            p = Path(__file__).parent.parent / "data" / "adaptive_rules.json"
-            if p.exists():
-                with open(p, "r", encoding="utf-8") as f:
-                    return json.load(f)
-        except Exception as e:
-            logger.warning(f"Could not load adaptive rules: {e}")
-        return {}
-
-    def _save_adaptive_rules(self):
-        try:
-            data_dir = Path(__file__).parent.parent / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            p = data_dir / "adaptive_rules.json"
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(self.adaptive_rules, f, indent=2)
-        except Exception as e:
-            logger.warning(f"Could not save adaptive rules: {e}")
+        self.adaptive_rules = {}
 
     def record_user_feedback(
         self, merchant_pattern: str, category: str, subcategory: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Registers a user-corrected merchant category override into persistent adaptive memory."""
+        """Registers a user-corrected merchant category override into this instance."""
         clean_key = merchant_pattern.strip().upper()
         if not clean_key:
             return {"status": "error", "message": "Merchant pattern cannot be empty."}
@@ -233,18 +213,16 @@ class CategorizationEngine:
             "updated_at": datetime.utcnow().isoformat(),
         }
         self.adaptive_rules[clean_key] = rule
-        self._save_adaptive_rules()
-        logger.info(f"Recorded adaptive category rule for '{clean_key}' -> {category}")
         return {"status": "success", "pattern": clean_key, "rule": rule}
 
     def categorize_single_deterministic(
-        self, narration: str, txn_type: str, amount: float
+        self, narration: str, txn_type: str, amount: float, *, rules=None
     ) -> Optional[Dict[str, Any]]:
         """Fast regex pattern matching against user adaptive rules and 100+ known Indian entities."""
         clean_narration = narration.strip().upper()
 
         # Check adaptive user memory first
-        for pattern, rule in self.adaptive_rules.items():
+        for pattern, rule in (self.adaptive_rules if rules is None else rules).items():
             if pattern in clean_narration:
                 if rule["category"] == CAT_ACTIVE_INCOME and txn_type.lower() == "debit":
                     continue
@@ -414,7 +392,7 @@ class CategorizationEngine:
         return results
 
     async def categorize_transactions(
-        self, transactions: List[Dict[str, Any]]
+        self, transactions: List[Dict[str, Any]], *, rules=None
     ) -> List[Dict[str, Any]]:
         """Categorizes an entire stream of extracted bank transactions using Regex -> Groq AI -> Heuristics."""
         unclassified = []
@@ -425,7 +403,7 @@ class CategorizationEngine:
             txn_type = txn.get("type", "debit")
             amount = float(txn.get("amount", 0))
 
-            det_result = self.categorize_single_deterministic(narration, txn_type, amount)
+            det_result = self.categorize_single_deterministic(narration, txn_type, amount, rules=rules)
             if det_result:
                 txn_copy = dict(txn)
                 txn_copy.update(det_result)
