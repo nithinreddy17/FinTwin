@@ -1,0 +1,33 @@
+name: Local checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      GENERATE_SOURCEMAP: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Backend
+        run: |
+          cd backend
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python -m pytest -q
+          python analytics_demo.py
+          python analytics/quality_report.py
+      - name: Frontend
+        run: |
+          cd .
+          npm ci --ignore-scripts
+          npm run test:frontend
+          npm run build:frontend
