@@ -49,26 +49,21 @@ async def get_current_user(
     user_id = payload.get("sub")
     if user_id is None:
         raise credentials_exception
-    user = await get_user_by_id(db, uuid.UUID(user_id))
+    try:
+        subject = uuid.UUID(str(user_id))
+    except ValueError:
+        raise credentials_exception from None
+    user = await get_user_by_id(db, subject)
     if user is None:
         raise credentials_exception
     return user
 
 
-async def get_current_user_optional(
-    token: Optional[str] = Depends(oauth2_scheme),
-    db: AsyncSession = Depends(get_db_session)
-):
-    if not token:
+optional_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
+
+
+async def get_current_user_optional(token: Optional[str] = Depends(optional_scheme),
+                                    db: AsyncSession = Depends(get_db_session)):
+    if token is None:
         return None
-    try:
-        payload = decode_access_token(token)
-        if payload is None:
-            return None
-        user_id = payload.get("sub")
-        if user_id is None:
-            return None
-        user = await get_user_by_id(db, uuid.UUID(user_id))
-        return user
-    except Exception:
-        return None
+    return await get_current_user(token, db)
