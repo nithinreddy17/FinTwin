@@ -115,13 +115,13 @@ async def test_ingest_empty_file(async_client: AsyncClient):
     assert "empty" in resp.json()["detail"].lower()
 
 
-async def test_categorize_feedback(async_client: AsyncClient):
+async def test_categorize_feedback(async_client: AsyncClient, user_a):
     payload = {
         "merchant": "MY_LOCAL_KIRANA_STORE",
         "category": "money_spent",
         "subcategory": "Groceries",
     }
-    resp = await async_client.post("/financial/categorize/feedback", json=payload)
+    resp = await async_client.post("/financial/categorize/feedback", json=payload, headers=user_a["headers"])
     assert resp.status_code == 200
     data = resp.json()
     assert data.get("status") == "success" or data.get("status") == "registered" or "pattern" in data or "rule" in data or "message" in data

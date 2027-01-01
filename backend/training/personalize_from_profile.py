@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 
 from schemas import FinancialMonth
-from training.data_builder import build_personalization_examples
+from training.data_builder import personalization_rows
 
 
 def export_personalization_data(months: list[FinancialMonth], output_path: str) -> str:
-    dataset = build_personalization_examples(months)
+    dataset = personalization_rows(months)
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:

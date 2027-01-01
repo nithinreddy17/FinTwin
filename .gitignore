@@ -89,3 +89,16 @@ backend/artifacts/hf-cache/
 *.gz
 *.7z
 *.rar
+
+# Local development and test output
+.env
+.env.*
+!.env.example
+.venv/
+*.db*
+*.sqlite*
+node_modules/
+dist/
+build/
+playwright-report/
+test-results/

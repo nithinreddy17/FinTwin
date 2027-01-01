@@ -195,7 +195,9 @@ async def create_chat_message(
         try:
             c_uuid = uuid.UUID(str(message.conversation_id))
         except (ValueError, TypeError, AttributeError):
-            c_uuid = None
+            raise HTTPException(422, "Invalid conversation ID.") from None
+        if not await get_conversation(db, c_uuid, current_user.id):
+            raise HTTPException(404, "Conversation not found.")
     chat_msg = await save_chat_message(
         db,
         current_user.id,

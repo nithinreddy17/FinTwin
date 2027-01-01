@@ -216,9 +216,9 @@ export const SCENARIO_PRESETS = {
 };
 
 export const MODEL_OPTIONS = [
-  { id: 'xgboost', name: 'XGBoost Gradient Boosted', tag: 'Balanced', speed: '< 20ms' },
-  { id: 'lstm', name: 'LSTM Recurrent Neural Net', tag: 'Trend Sensitive', speed: '< 45ms' },
-  { id: 'prophet', name: 'Meta Prophet Time-Series', tag: 'Seasonal', speed: '< 30ms' },
+  { id: 'xgboost', name: '3.5% growth', tag: 'annual', speed: 'unmeasured' },
+  { id: 'lstm', name: '4% growth', tag: 'annual', speed: 'unmeasured' },
+  { id: 'prophet', name: '3% growth', tag: 'annual', speed: 'unmeasured' },
 ];
 
 export function simulateLocalScenario(profile, months, scenarioKey = 'baseline', modelKey = 'xgboost', horizon = 12) {

@@ -2329,7 +2329,7 @@ export default function ChatPage() {
                 </button>
               </div>
               <p className="engine-info-desc">
-                FinTwin runs four specialized agents concurrently over your verified statements, then reconciles their outputs before responding.
+                Check the figures and assumptions against the records you supplied.
               </p>
               <div className="engine-agents-grid">
                 <div className="agent-desc-card spending">
@@ -2878,7 +2878,7 @@ export default function ChatPage() {
               </div>
 
               <div className="chat-footer-disclaimer">
-                Estimates, not financial advice · Grounded in your verified statement data
+                Estimates, not financial advice · Review estimates against your own records
               </div>
             </form>
           </div>

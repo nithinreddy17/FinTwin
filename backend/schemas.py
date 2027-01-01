@@ -5,7 +5,7 @@ import uuid
 
 
 class FinancialMonth(BaseModel):
-    month: str = Field(..., pattern=r"^\d{4}-\d{2}$")
+    month: str = Field(..., pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     active_income: float = Field(default=0, ge=0)
     passive_income: float = Field(default=0, ge=0)
     credit_score: float = Field(default=0, ge=0, le=900)

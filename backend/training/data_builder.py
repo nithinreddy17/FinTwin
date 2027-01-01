@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from datasets import Dataset, concatenate_datasets, load_dataset
+
 
 from schemas import FinancialMonth
 from training.dataset_registry import FINGPT_DATASETS
@@ -12,9 +12,9 @@ def _normalize_text(text: str) -> str:
     return " ".join(str(text).split())
 
 
-def build_personalization_examples(months: list[FinancialMonth]) -> Dataset:
+def personalization_rows(months: list[FinancialMonth]) -> list[dict]:
     if not months:
-        return Dataset.from_list([])
+        return []
 
     latest = sorted(months, key=lambda item: item.month)[-1]
     monthly_income = latest.active_income + latest.passive_income
@@ -49,7 +49,12 @@ def build_personalization_examples(months: list[FinancialMonth]) -> Dataset:
             ),
         },
     ]
-    return Dataset.from_list(rows)
+    return rows
+
+
+def build_personalization_examples(months: list[FinancialMonth]) -> Dataset:
+    from datasets import Dataset
+    return Dataset.from_list(personalization_rows(months))
 
 
 def build_training_dataset(months: list[FinancialMonth], max_samples: int = 2000) -> Dataset:
@@ -59,11 +64,13 @@ def build_training_dataset(months: list[FinancialMonth], max_samples: int = 2000
     personalized = build_personalization_examples(months)
 
     parts = [dataset for dataset in [qa, table_qa, sentiment, personalized] if len(dataset) > 0]
+    from datasets import Dataset, concatenate_datasets
     merged = concatenate_datasets(parts) if parts else Dataset.from_list([])
     return merged.shuffle(seed=42)
 
 
 def _prepare_fiqa(limit: int) -> Dataset:
+    from datasets import load_dataset
     dataset = load_dataset(FINGPT_DATASETS["qa"], split="train")
 
     def mapper(row: dict) -> dict:
@@ -76,6 +83,7 @@ def _prepare_fiqa(limit: int) -> Dataset:
 
 
 def _prepare_convfinqa(limit: int) -> Dataset:
+    from datasets import load_dataset
     dataset = load_dataset(FINGPT_DATASETS["table_qa"], split="train")
 
     def mapper(row: dict) -> dict:
@@ -89,6 +97,7 @@ def _prepare_convfinqa(limit: int) -> Dataset:
 
 
 def _prepare_sentiment(limit: int) -> Dataset:
+    from datasets import load_dataset
     dataset = load_dataset(FINGPT_DATASETS["sentiment"], split="train")
 
     def mapper(row: dict) -> dict:

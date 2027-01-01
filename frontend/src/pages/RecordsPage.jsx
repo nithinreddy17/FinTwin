@@ -202,8 +202,8 @@ export default function RecordsPage({
     setReviewTransactions(txns);
 
     // Prepare monthly review objects with conflict resolution options & loan defaults
-    const fallbackCredit = latestRecordedMonth ? latestRecordedMonth.creditScore : 750;
-    const fallbackLoans = latestRecordedMonth ? latestRecordedMonth.loansOutstanding : 1500000;
+    const fallbackCredit = latestRecordedMonth ? latestRecordedMonth.creditScore : 0;
+    const fallbackLoans = latestRecordedMonth ? latestRecordedMonth.loansOutstanding : 0;
 
     const initialMonths = (result.monthly_aggregates || []).map((m) => {
       const existing = months.find((em) => em.month === m.month);
@@ -211,7 +211,7 @@ export default function RecordsPage({
         ...m,
         existingRecord: existing || null,
         // Conflict strategy: 'overwrite' | 'add' | 'keep_existing'
-        conflictStrategy: existing ? 'overwrite' : 'add',
+        conflictStrategy: existing ? 'keep_existing' : 'add',
         creditScore: existing ? existing.creditScore : fallbackCredit,
         loansOutstanding: existing ? existing.loansOutstanding : fallbackLoans,
       };
@@ -294,7 +294,7 @@ export default function RecordsPage({
       const narration = target.narration || target.description || '';
       const cleanNarration = narration.replace(/^(UPI\/|ACH\/|NEFT\/|POS\/|NACH\/)/i, '');
       const merchantKey = cleanNarration.split('/')[0].trim();
-      if (merchantKey && merchantKey.length >= 3) {
+      if (user && !user.isDemo && merchantKey && merchantKey.length >= 3) {
         saveCategoryFeedbackAPI(merchantKey, newCategory, catMeta?.label).catch((err) =>
           console.warn('Could not register adaptive category feedback:', err),
         );
@@ -318,9 +318,10 @@ export default function RecordsPage({
             else if (t.category === 'emi_monthly') emi += amt;
             else if (t.category === 'miscellaneous_charges') misc += amt;
             else if (t.category === 'investment') invest += amt;
-            else spent += amt;
+            else spent += t.type === 'credit' ? -amt : amt;
           });
 
+          spent = Math.max(0, spent);
           const totalInc = activeInc + passiveInc;
           const totalOut = spent + emi + misc;
           return {
@@ -346,9 +347,15 @@ export default function RecordsPage({
   // -------------------------------------------------------------
   // Commit Months to Digital Twin Ledger
   // -------------------------------------------------------------
-  const handleCommitReview = () => {
-    setMonths((currentMonths) => {
-      let merged = [...currentMonths];
+  const signedIn = Boolean(user && !user.isDemo);
+  const handleCommitReview = async () => {
+    if (ingestData?.verification?.status === 'mismatch') {
+      window.alert('Resolve balance differences in the statement before committing.');
+      return;
+    }
+    if (!ingestData?.verification?.balance_verified &&
+        !window.confirm('Balance check incomplete. Have you reviewed every row?')) return;
+    let merged = [...months];
 
       reviewMonths.forEach((rm) => {
         const monthTxns = reviewTransactions.filter((t) => t.month === rm.month);
@@ -412,21 +419,19 @@ export default function RecordsPage({
         }
       });
 
-      // Dual-sync to backend database for logged-in users when online
-      if (backendOnline) {
-        reviewMonths.forEach((rm) => {
-          const committedMonth = merged.find((m) => m.month === rm.month);
-          if (committedMonth) {
-            saveFinancialMonthAPI(committedMonth).catch((err) =>
-              console.warn(`Could not sync month ${rm.month} to backend database:`, err),
-            );
+    if (signedIn) {
+      try {
+        for (const rm of reviewMonths) {
+          if (rm.conflictStrategy !== 'keep_existing') {
+            await saveFinancialMonthAPI(merged.find(m => m.month === rm.month));
           }
-        });
+        }
+      } catch {
+        window.alert('Save stopped. Some months may have been saved. Reload and compare before retrying.');
+        return;
       }
-
-      return merged.sort((a, b) => (a.month < b.month ? 1 : -1));
-    });
-
+    }
+    setMonths(merged.sort((a, b) => b.month.localeCompare(a.month)));
     setShowReviewModal(false);
     setUploadSuccess(`Successfully merged statement records into your Financial Twin ledger!`);
     setTimeout(() => setUploadSuccess(null), 5000);
@@ -456,7 +461,7 @@ export default function RecordsPage({
     setShowAddModal(true);
   };
 
-  const handleSaveMonth = (e) => {
+  const handleSaveMonth = async (e) => {
     e.preventDefault();
     const existing = months.find((m) => m.id === editingId || m.month === monthForm.month);
     const entry = {
@@ -472,6 +477,11 @@ export default function RecordsPage({
       id: editingId || `${monthForm.month}-${Date.now()}`,
     };
 
+    if (!editingId && existing && !window.confirm('Replace this existing month?')) return;
+    if (signedIn) {
+      try { await saveFinancialMonthAPI(entry); }
+      catch { window.alert('Save not confirmed. Check the fields, connection and sign-in.'); return; }
+    }
     setMonths((current) => {
       const filtered = current.filter(
         (item) => (editingId ? item.id !== editingId && item.month !== entry.month : item.month !== entry.month),
@@ -479,25 +489,18 @@ export default function RecordsPage({
       return [entry, ...filtered].sort((a, b) => (a.month < b.month ? 1 : -1));
     });
 
-    if (backendOnline) {
-      saveFinancialMonthAPI(entry).catch((err) =>
-        console.warn(`Could not save month ${entry.month} to backend:`, err),
-      );
-    }
-
     setMonthForm(defaultMonth);
     setEditingId(null);
     setShowAddModal(false);
   };
 
-  const handleDeleteMonth = (monthId, monthName) => {
+  const handleDeleteMonth = async (monthId, monthName) => {
     if (window.confirm(`Are you sure you want to remove the record for ${monthName}?`)) {
-      setMonths((current) => current.filter((m) => m.id !== monthId && m.month !== monthName));
-      if (backendOnline) {
-        deleteFinancialMonthAPI(monthName).catch((err) =>
-          console.warn(`Could not delete month ${monthName} from backend:`, err),
-        );
+      if (signedIn) {
+        try { await deleteFinancialMonthAPI(monthName); }
+        catch { window.alert('Delete not confirmed. Reload to check the saved ledger.'); return; }
       }
+      setMonths((current) => current.filter((m) => m.id !== monthId && m.month !== monthName));
     }
   };
 
@@ -811,7 +814,7 @@ export default function RecordsPage({
                 <div>
                   <strong>Bank Detected: {passwordBankHint || 'Indian Bank PDF'}</strong>
                   <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                    Passwords are decrypted strictly in memory and are never saved to disk or transmitted to external servers.
+                    The file and password go to the configured backend for parsing. Use synthetic examples only.
                   </p>
                 </div>
               </div>
@@ -901,7 +904,8 @@ export default function RecordsPage({
                       <ShieldCheck size={13} />
                       <span>
                         {ingestData.verification.balance_verified
-                          ? 'Balance 100% Reconciled'
+                          ? 'All balance transitions matched'
+                          : ingestData.verification.status === 'unavailable' ? 'Balance check incomplete'
                           : `${ingestData.verification.matched_transitions}/${ingestData.verification.total_checked} Reconciled`}
                       </span>
                     </span>
@@ -1366,7 +1370,7 @@ export default function RecordsPage({
                   <div className="input-with-icon">
                     <Calendar size={16} className="input-icon" />
                     <input
-                      id="month-picker"
+                      id="month-picker" disabled={Boolean(editingId)}
                       type="month"
                       required
                       className="modal-input"
@@ -1382,7 +1386,7 @@ export default function RecordsPage({
                   </label>
                   <input
                     id="active-income"
-                    type="number"
+                    type="number" step="0.01"
                     min="0"
                     placeholder="e.g. 95000"
                     className="modal-input"
@@ -1398,7 +1402,7 @@ export default function RecordsPage({
                   </label>
                   <input
                     id="passive-income"
-                    type="number"
+                    type="number" step="0.01"
                     min="0"
                     placeholder="e.g. 12000"
                     className="modal-input"
@@ -1414,7 +1418,7 @@ export default function RecordsPage({
                   </label>
                   <input
                     id="money-spent"
-                    type="number"
+                    type="number" step="0.01"
                     min="0"
                     placeholder="e.g. 32000"
                     className="modal-input"
@@ -1430,7 +1434,7 @@ export default function RecordsPage({
                   </label>
                   <input
                     id="emi-monthly"
-                    type="number"
+                    type="number" step="0.01"
                     min="0"
                     placeholder="e.g. 28000"
                     className="modal-input"
@@ -1446,7 +1450,7 @@ export default function RecordsPage({
                   </label>
                   <input
                     id="misc-charges"
-                    type="number"
+                    type="number" step="0.01"
                     min="0"
                     placeholder="e.g. 5000"
                     className="modal-input"
@@ -1464,7 +1468,7 @@ export default function RecordsPage({
                   </label>
                   <input
                     id="loans-outstanding"
-                    type="number"
+                    type="number" step="0.01"
                     min="0"
                     placeholder="e.g. 1800000"
                     className="modal-input"

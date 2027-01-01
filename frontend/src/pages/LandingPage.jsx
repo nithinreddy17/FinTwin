@@ -45,16 +45,8 @@ export default function LandingPage({
   // Load demo data helper
   const handleLaunchDemo = () => {
     if (!user) {
-      setUser({ name: 'Expo Judge & Mentor', email: 'judge@fintwin.ai' });
+      setUser({ name: 'Expo Judge & Mentor', email: 'judge@fintwin.ai', isDemo: true });
       localStorage.setItem('fintwinai:token', 'demo-token');
-    }
-    if (!months || months.length === 0) {
-      setMonths(
-        demoMonths.map((m) => ({
-          ...m,
-          id: `${m.month}-${Math.random()}`,
-        }))
-      );
     }
     navigate('/dashboard');
   };
@@ -136,14 +128,12 @@ export default function LandingPage({
       <section className="lp-hero">
         <div className="lp-hero-left">
           <h1 className="lp-title">
-            Your Finances, Reimagined as an{' '}
-            <span className="lp-title-shimmer">Intelligent Living Twin</span>
+            Your Monthly{' '}
+            <span className="lp-title-shimmer">Financial Twin</span>
           </h1>
 
           <p className="lp-subtitle">
-            Transform static spreadsheets and generic budgets into a predictive, self-learning financial
-            twin. Stress-test major life milestones, forecast multi-horizon wealth trajectory, and orchestrate
-            4 autonomous AI specialist agents to protect every rupee.
+            Review bank transactions, track monthly cash flow and explore scenarios using explicit assumptions.
           </p>
 
           <div className="lp-cta-row">
@@ -183,18 +173,18 @@ export default function LandingPage({
           <div className="lp-metrics">
             <div className="lp-metric">
               <span className="lp-metric-dot" style={{ background: 'var(--color-sage)' }} />
-              <strong>94.8%</strong>
-              <span>Forecast Precision</span>
+              <strong>Scenario</strong>
+              <span>Comparison</span>
             </div>
             <div className="lp-metric">
               <span className="lp-metric-dot" style={{ background: 'var(--color-apricot)' }} />
-              <strong>4 Autonomous</strong>
-              <span>Domain AI Agents</span>
+              <strong>4</strong>
+              <span>Analysis modules</span>
             </div>
             <div className="lp-metric">
               <span className="lp-metric-dot" style={{ background: 'var(--color-amber)' }} />
-              <strong>Zero Black-Box</strong>
-              <span>100% Explainable Math</span>
+              <strong>Explicit</strong>
+              <span>Scenario assumptions</span>
             </div>
             <div className="lp-metric">
               <span className="lp-metric-dot" style={{ background: 'var(--color-lavender)' }} />
@@ -210,7 +200,7 @@ export default function LandingPage({
             <div className="lp-card-title">
               <span>Digital Twin Physiology</span>
             </div>
-            <span className="lp-card-badge">Ground-Truth Calibrated</span>
+            <span className="lp-card-badge">Illustrative example</span>
           </div>
 
           <div className="lp-card-body">
@@ -227,7 +217,7 @@ export default function LandingPage({
               <div className="lp-stat-tile">
                 <span className="lp-stat-label">Monthly Retained Surplus</span>
                 <strong className="lp-stat-value" style={{ color: 'var(--color-sage)' }}>{currency(profile?.savings || 35000)}</strong>
-                <span className="lp-stat-trend pos">↑ 12.4% above baseline</span>
+                <span className="lp-stat-trend pos">Example monthly surplus</span>
               </div>
 
               <div className="lp-stat-tile">
@@ -441,9 +431,9 @@ export default function LandingPage({
             </div>
 
             <div className="lp-impact hl">
-              <span className="lp-impact-label">Macro Model Confidence</span>
-              <strong className="lp-impact-value" style={{ color: 'var(--color-apricot)' }}>94.8%</strong>
-              <span className="lp-impact-desc">Calibrated with gradient boosted tree modeling</span>
+              <span className="lp-impact-label">Calculation method</span>
+              <strong className="lp-impact-value" style={{ color: 'var(--color-apricot)' }}>Scenario</strong>
+              <span className="lp-impact-desc">Fixed assumptions, no fitted model</span>
             </div>
           </div>
 
@@ -461,17 +451,15 @@ export default function LandingPage({
       </section>
 
       {/* ─────────────────────────────────────────────────────────────
-          3. The 4 Autonomous AI Specialists Showcase
+          3. The 4 AI Specialists Showcase
       ───────────────────────────────────────────────────────────── */}
       <section className="lp-section">
         <div className="lp-section-head">
-          <span className="lp-pill">🧠 Autonomous Multi-Agent Consensus</span>
+          <span className="lp-pill">🧠 Budget checks</span>
           <h2 className="lp-h2">
-            Four Specialized AI Minds. <span className="lp-h2-accent">Zero Financial Blindspots.</span>
-          </h2>
+            Four views of your monthly budget</h2>
           <p className="lp-section-sub">
-            Single-model chatbots hallucinate advice. FinTwin deploys four domain-specialist AI agents that
-            concurrently audit every rupee of your cashflow from distinct perspectives.
+            Compare spending, wealth, risk and goals using the same monthly inputs.
           </p>
         </div>
 
@@ -517,10 +505,10 @@ export default function LandingPage({
 
         <div className="lp-consensus">
           <div>
-            <span className="lp-consensus-badge">🤝 Autonomous Agent Consensus</span>
-            <h3>Unified Recommendation: Optimal Compound Growth</h3>
+            <span className="lp-consensus-badge">🤝 Combined view</span>
+            <h3>Example allocation</h3>
             <p>
-              The 4 agents unanimously recommend allocating 45% of monthly retained surplus (
+              One illustrative allocation uses 45% of monthly surplus (
               {currency((profile?.savings || 35000) * 0.45)}) into index equity SIPs while preserving a 6-month
               emergency buffer to neutralize sudden macroeconomic shocks.
             </p>
@@ -643,8 +631,7 @@ export default function LandingPage({
             Engineered for <span className="lp-h2-accent">Mathematical Rigor</span>
           </h2>
           <p className="lp-section-sub">
-            Surpassing superficial chatbots with deterministic statistical modeling, autonomous multi-agent
-            consensus, and 100% explainable trajectory forecasting.
+            Compare outcomes under stated assumptions and check the underlying monthly records.
           </p>
         </div>
 
@@ -653,23 +640,21 @@ export default function LandingPage({
             <div className="lp-pillar-icon">📐</div>
             <h4>Mathematical Drift Modeling</h4>
             <p>
-              Integrates XGBoost, Prophet, and LSTM time-series forecasting. Predicts how lifestyle inflation
-              and wage growth drift over 12 to 60 months.
+              Compare monthly cash flow under different spending growth and inflation assumptions.
             </p>
           </div>
 
           <div className="lp-pillar">
             <div className="lp-pillar-icon">🤖</div>
-            <h4>Multi-Agent Autonomous Auditing</h4>
+            <h4>Budget checks</h4>
             <p>
-              FastAPI multi-agent hub orchestrating 4 domain specialists (Spending, Wealth, Risk, Goal) to
-              synthesize unified, bias-free financial consensus.
+              The same data can raise different questions about savings and debt.
             </p>
           </div>
 
           <div className="lp-pillar">
             <div className="lp-pillar-icon">💡</div>
-            <h4>Zero Black-Box Explainability</h4>
+            <h4>Explicit Explainability</h4>
             <p>
               Every recommendation outputs the exact mathematical rationale in plain English so users
               understand the exact cause-and-effect of each financial decision.
@@ -681,7 +666,7 @@ export default function LandingPage({
             <h4>Resilient Hybrid Architecture</h4>
             <p>
               Seamless fallback between cloud FastAPI multi-agent backend and client-side deterministic
-              simulation. Works 100% reliably even in offline demo rooms.
+              simulation. Use synthetic data for a local demo.
             </p>
           </div>
         </div>
@@ -731,7 +716,7 @@ export default function LandingPage({
               <span>FinTwin<span style={{ color: 'var(--color-lavender)' }}>AI</span></span>
             </div>
             <p className="lp-footer-tagline">
-              Autonomous Financial Digital Twin & Multi-Agent Intelligence Hub. Built for Project Expo 2024.
+              Monthly cash-flow and scenario explorer.
             </p>
           </div>
 
@@ -747,8 +732,8 @@ export default function LandingPage({
           <div className="lp-footer-links">
             <h5>Expo Highlights</h5>
             <span>✓ 4 Specialized Agents</span>
-            <span>✓ 94.8% ML Accuracy</span>
-            <span>✓ Zero Black-Box Math</span>
+            <span>✓ Adjustable assumptions</span>
+            <span>✓ Explicit Math</span>
             <span>✓ Full Offline Fallback</span>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import io
 import re
 import csv
+from services import statement_checks
 import logging
 from datetime import datetime
 from typing import List, Dict, Any, Optional, Tuple
@@ -93,95 +94,7 @@ class BankStatementParser:
     """End-to-end parser for Indian Bank PDFs (SBI, HDFC, ICICI, Axis, Kotak, etc.) and UPI CSVs."""
 
     def verify_balance_continuity(self, transactions: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Verifies running balance continuity across consecutive transactions.
-
-        Calculates whether: prev_balance ± amount == current_balance.
-        Supports both chronological and reverse-chronological statement layouts.
-        """
-        if not transactions:
-            return {
-                "balance_verified": True,
-                "total_checked": 0,
-                "matched_transitions": 0,
-                "anomalies": [],
-                "summary": "No transactions to verify.",
-            }
-
-        # Select transactions that have non-zero balance numbers
-        with_balance = [t for t in transactions if clean_amount(t.get("balance")) > 0]
-        if len(with_balance) < 2:
-            return {
-                "balance_verified": True,
-                "total_checked": len(with_balance),
-                "matched_transitions": 0,
-                "anomalies": [],
-                "summary": "Single or no balance record found; balance continuity verification skipped.",
-            }
-
-        def test_transitions(tx_list: List[Dict[str, Any]], is_forward: bool):
-            matches = 0
-            anomalies = []
-            for idx in range(1, len(tx_list)):
-                prev = tx_list[idx - 1]
-                curr = tx_list[idx]
-                prev_bal = clean_amount(prev.get("balance"))
-                curr_bal = clean_amount(curr.get("balance"))
-                curr_amt = clean_amount(curr.get("amount"))
-                curr_type = curr.get("type", "debit").lower()
-
-                if is_forward:
-                    # Chronological: prev -> curr
-                    expected = prev_bal + curr_amt if curr_type == "credit" else prev_bal - curr_amt
-                else:
-                    # Reverse-chronological: curr is older, prev is newer
-                    expected = prev_bal - curr_amt if prev.get("type", "debit").lower() == "credit" else prev_bal + curr_amt
-
-                diff = abs(expected - curr_bal)
-                if diff <= 1.0:  # Within ₹1 tolerance for rounding/paise
-                    matches += 1
-                else:
-                    anomalies.append({
-                        "index": idx,
-                        "date": curr.get("date"),
-                        "narration": curr.get("narration"),
-                        "amount": curr_amt,
-                        "type": curr_type,
-                        "expected_balance": round(expected, 2),
-                        "actual_balance": round(curr_bal, 2),
-                        "difference": round(diff, 2),
-                    })
-            return matches, anomalies
-
-        fwd_matches, fwd_anomalies = test_transitions(with_balance, is_forward=True)
-        rev_matches, rev_anomalies = test_transitions(with_balance, is_forward=False)
-
-        total_transitions = len(with_balance) - 1
-        if rev_matches > fwd_matches:
-            best_matches = rev_matches
-            best_anomalies = rev_anomalies
-            direction = "reverse-chronological"
-        else:
-            best_matches = fwd_matches
-            best_anomalies = fwd_anomalies
-            direction = "chronological"
-
-        verified = (total_transitions > 0 and (best_matches / total_transitions) >= 0.70)
-        summary = (
-            f"Balance 100% reconciled: all {best_matches} transitions verified ({direction})."
-            if verified and len(best_anomalies) == 0
-            else f"Balance verified: {best_matches}/{total_transitions} transitions reconciled ({direction})."
-            if verified
-            else f"Balance audit: {best_matches}/{total_transitions} reconciled; {len(best_anomalies)} anomalies detected."
-        )
-
-        return {
-            "balance_verified": verified,
-            "total_checked": total_transitions,
-            "matched_transitions": best_matches,
-            "direction": direction,
-            "anomalies": best_anomalies[:5],
-            "summary": summary,
-        }
+        return statement_checks.verify(transactions)
 
     def detect_bank_from_text(self, text: str, header_text: Optional[str] = None) -> Tuple[str, str]:
         """Detect bank identity accurately using header-first priority before scanning narrations."""
@@ -228,7 +141,7 @@ class BankStatementParser:
         """
         lines = [l.strip() for l in text.split("\n") if l.strip()]
         date_re = re.compile(r"^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$")
-        amount_re = re.compile(r"^\d{1,3}(?:,\d{2,3})*\.\d{2}$")
+        amount_re = re.compile(r"^(?:\d{1,3}(?:,\d{2,3})+|\d{1,12})\.\d{2}$")
 
         transactions = []
         i = 0
@@ -298,7 +211,7 @@ class BankStatementParser:
                         bal = amounts_in_block[-1]
                     else:
                         amt = amounts_in_block[0]
-                        bal = 0.0
+                        bal = None
 
                     if is_credit and not (is_debit and "WDL TFR" in block_text):
                         txn_type = "credit"
@@ -310,7 +223,7 @@ class BankStatementParser:
                         txn_type = "debit"
 
                     # Clean narration: strip amounts, transaction codes, and redundant punctuation
-                    clean_narr = re.sub(r"\b\d{1,3}(?:,\d{2,3})*\.\d{2}\b", "", block_text)
+                    clean_narr = re.sub(r"\b(?:\d{1,3}(?:,\d{2,3})+|\d{1,12})\.\d{2}\b", "", block_text)
                     clean_narr = re.sub(r"(?i)\b(WDL TFR|DEP TFR)\b", "", clean_narr)
                     clean_narr = re.sub(r"[-–]+", " ", clean_narr)
                     clean_narr = re.sub(r"\s+", " ", clean_narr).strip()
@@ -348,7 +261,7 @@ class BankStatementParser:
         row_date_regex = re.compile(
             r"^(?:\d{1,4}\s+)?(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}[/-][A-Za-z]{3}[/-]\d{2,4}|\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4})\b"
         )
-        amount_regex = re.compile(r"\b\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})\b")
+        amount_regex = re.compile(r"\b(?:\d{1,3}(?:,\d{2,3})+|\d{1,12})(?:\.\d{1,2})\b")
         int_amount_regex = re.compile(r"\b\d{1,3}(?:,\d{2,3})+\b")
 
         current_txn = None
@@ -362,8 +275,10 @@ class BankStatementParser:
 
                 date_str = date_match.group(1)
                 dt = parse_indian_date(date_str)
-                iso_date = dt.strftime("%Y-%m-%d") if dt else date_str
-                month_key = dt.strftime("%Y-%m") if dt else "2024-04"
+                if not dt:
+                    raise ValueError("Invalid PDF transaction date.")
+                iso_date = dt.strftime("%Y-%m-%d")
+                month_key = dt.strftime("%Y-%m")
 
                 # Find amounts in line
                 amounts = amount_regex.findall(line) or int_amount_regex.findall(line)
@@ -371,7 +286,7 @@ class BankStatementParser:
 
                 txn_type = "debit"
                 amount = 0.0
-                balance = 0.0
+                balance = None
 
                 if len(amounts) >= 3:
                     # Often: Withdrawal, Deposit, Balance
@@ -544,7 +459,7 @@ class BankStatementParser:
                 combined_text = "\n".join(full_text)
             except Exception as e:
                 logger.exception(f"Both PDF parsing engines failed: {e}")
-                return {"status": "error", "message": f"Failed to parse PDF statement: {str(e)}"}
+                return {"status": "error", "message": "Failed to parse PDF statement."}
 
         if not combined_text.strip():
             return {
@@ -553,7 +468,10 @@ class BankStatementParser:
             }
 
         bank_name, bank_hint = self.detect_bank_from_text(combined_text, header_text=header_text)
-        transactions = self.extract_transactions_from_pdf_text(combined_text)
+        try:
+            transactions = self.extract_transactions_from_pdf_text(combined_text)
+        except ValueError:
+            return {"status": "error", "message": "Invalid PDF transaction date."}
 
         if not transactions:
             return {
@@ -573,110 +491,12 @@ class BankStatementParser:
 
 
     def parse_csv(self, file_content: str) -> Dict[str, Any]:
-        """Parses bank or UPI CSV files (PhonePe, Google Pay, Paytm, standard bank CSVs)."""
         try:
-            # Handle BOM and strip leading/trailing spaces
-            content = file_content.lstrip("\ufeff").strip()
-            lines = content.splitlines()
-            if not lines:
-                return {"status": "error", "message": "CSV file is empty."}
-
-            # Sniff delimiter
-            sample = "\n".join(lines[:5])
-            try:
-                sniffer = csv.Sniffer()
-                dialect = sniffer.sniff(sample, delimiters=",\t;|")
-                delimiter = dialect.delimiter
-            except Exception:
-                delimiter = ","
-
-            reader = csv.DictReader(lines, delimiter=delimiter)
-            fieldnames = [f.strip() for f in (reader.fieldnames or [])]
-
-            # Find matching column names case-insensitively
-            col_map = {}
-            for col in fieldnames:
-                c_low = col.lower()
-                if not col_map.get("date") and any(k in c_low for k in ["date", "time", "txn_dt"]):
-                    col_map["date"] = col
-                elif not col_map.get("narration") and any(
-                    k in c_low for k in ["narration", "description", "particulars", "remarks", "details", "merchant", "paid to", "receiver"]
-                ):
-                    col_map["narration"] = col
-                elif not col_map.get("amount") and any(
-                    k in c_low for k in ["amount", "txn_amount", "amt", "total"]
-                ) and not any(k in c_low for k in ["balance", "bal"]):
-                    col_map["amount"] = col
-                elif not col_map.get("debit") and any(k in c_low for k in ["debit", "withdrawal", "dr"]):
-                    col_map["debit"] = col
-                elif not col_map.get("credit") and any(k in c_low for k in ["credit", "deposit", "cr"]):
-                    col_map["credit"] = col
-                elif not col_map.get("type") and any(k in c_low for k in ["type", "transaction type", "dr_cr", "cr_dr"]):
-                    col_map["type"] = col
-                elif not col_map.get("ref") and any(k in c_low for k in ["ref", "utr", "upi", "txn id", "cheque"]):
-                    col_map["ref"] = col
-
-            transactions = []
-            for row in reader:
-                # 1. Parse date
-                raw_date = row.get(col_map.get("date", "")) or ""
-                dt = parse_indian_date(raw_date)
-                iso_date = dt.strftime("%Y-%m-%d") if dt else raw_date
-                month_key = dt.strftime("%Y-%m") if dt else "2024-04"
-
-                # 2. Parse narration
-                narration = row.get(col_map.get("narration", "")) or "Transaction"
-
-                # 3. Parse Amount & Type
-                txn_type = "debit"
-                amount = 0.0
-
-                if "debit" in col_map and "credit" in col_map:
-                    dr_amt = clean_amount(row.get(col_map["debit"]))
-                    cr_amt = clean_amount(row.get(col_map["credit"]))
-                    if cr_amt > 0:
-                        txn_type = "credit"
-                        amount = cr_amt
-                    else:
-                        txn_type = "debit"
-                        amount = dr_amt
-                elif "amount" in col_map:
-                    raw_amt = str(row.get(col_map["amount"], ""))
-                    amount = clean_amount(raw_amt)
-                    raw_type = str(row.get(col_map.get("type", ""), "")).lower()
-                    if "credit" in raw_type or "cr" in raw_type or "+" in raw_amt:
-                        txn_type = "credit"
-                    elif "debit" in raw_type or "dr" in raw_type or "-" in raw_amt:
-                        txn_type = "debit"
-                    else:
-                        # Guess from narration
-                        if re.search(r"(?i)\b(received|credited|refund|salary|dividend)\b", narration):
-                            txn_type = "credit"
-                        else:
-                            txn_type = "debit"
-
-                if amount > 0:
-                    transactions.append({
-                        "date": iso_date,
-                        "month": month_key,
-                        "narration": narration.strip(),
-                        "type": txn_type,
-                        "amount": amount,
-                        "reference": row.get(col_map.get("ref", ""), ""),
-                    })
-
-            verification = self.verify_balance_continuity(transactions)
-
-            return {
-                "status": "success",
-                "bank_detected": "UPI / Bank CSV Export",
-                "transaction_count": len(transactions),
-                "transactions": transactions,
-                "verification": verification,
-            }
-        except Exception as e:
-            logger.exception(f"Error parsing CSV statement: {e}")
-            return {"status": "error", "message": f"Failed to parse CSV statement: {str(e)}"}
+            rows = statement_checks.parse(file_content, parse_indian_date)
+            return {"status": "success", "transactions": rows, "transaction_count": len(rows),
+                    "bank_detected": "UPI / Bank CSV Export", "verification": self.verify_balance_continuity(rows)}
+        except (ValueError, csv.Error) as error:
+            return {"status": "error", "message": str(error)}
 
     def aggregate_monthly(
         self, transactions: List[Dict[str, Any]]
@@ -685,25 +505,25 @@ class BankStatementParser:
         months_dict = {}
 
         for txn in transactions:
-            m_key = txn.get("month") or "2024-04"
+            m_key = txn["month"]
             if m_key not in months_dict:
                 months_dict[m_key] = {
                     "month": m_key,
-                    "active_income": 0.0,
-                    "passive_income": 0.0,
-                    "money_spent": 0.0,
-                    "emi_monthly": 0.0,
-                    "miscellaneous_charges": 0.0,
-                    "investment": 0.0,
-                    "total_income": 0.0,
-                    "total_outflow": 0.0,
-                    "net_savings": 0.0,
+                    "active_income": 0,
+                    "passive_income": 0,
+                    "money_spent": 0,
+                    "emi_monthly": 0,
+                    "miscellaneous_charges": 0,
+                    "investment": 0,
+                    "total_income": 0,
+                    "total_outflow": 0,
+                    "net_savings": 0,
                     "transaction_count": 0,
                     "transactions": [],
                 }
 
             cat = txn.get("category", CAT_MONEY_SPENT)
-            amt = float(txn.get("amount", 0.0))
+            amt = statement_checks.money(txn["amount"])[0]
             txn_type = txn.get("type", "debit")
 
             if cat == CAT_ACTIVE_INCOME:
@@ -728,8 +548,8 @@ class BankStatementParser:
                     months_dict[m_key]["total_outflow"] += amt
                 else:
                     # A credit mapped to spent is a refund
-                    months_dict[m_key]["money_spent"] = max(0.0, months_dict[m_key]["money_spent"] - amt)
-                    months_dict[m_key]["total_outflow"] = max(0.0, months_dict[m_key]["total_outflow"] - amt)
+                    months_dict[m_key]["money_spent"] = months_dict[m_key]["money_spent"] - amt
+                    months_dict[m_key]["total_outflow"] = max(0, months_dict[m_key]["total_outflow"] - amt)
 
             months_dict[m_key]["transaction_count"] += 1
             months_dict[m_key]["transactions"].append(txn)
@@ -738,15 +558,12 @@ class BankStatementParser:
         summary_list = []
         for m_key in sorted(months_dict.keys(), reverse=True):
             m = months_dict[m_key]
-            m["active_income"] = round(m["active_income"], 2)
-            m["passive_income"] = round(m["passive_income"], 2)
-            m["money_spent"] = round(m["money_spent"], 2)
-            m["emi_monthly"] = round(m["emi_monthly"], 2)
-            m["miscellaneous_charges"] = round(m["miscellaneous_charges"], 2)
-            m["investment"] = round(m["investment"], 2)
-            m["total_income"] = round(m["total_income"], 2)
-            m["total_outflow"] = round(m["total_outflow"], 2)
-            m["net_savings"] = round(m["total_income"] - m["total_outflow"], 2)
+            m["money_spent"] = max(0, m["money_spent"])
+            m["total_outflow"] = m["money_spent"] + m["emi_monthly"] + m["miscellaneous_charges"]
+            m["net_savings"] = m["total_income"] - m["total_outflow"]
+            for field in ("active_income", "passive_income", "money_spent", "emi_monthly",
+                          "miscellaneous_charges", "investment", "total_income", "total_outflow", "net_savings"):
+                m[field] /= 100
             summary_list.append(m)
 
         return summary_list
@@ -756,6 +573,7 @@ class BankStatementParser:
         file_bytes: bytes,
         filename: str,
         password: Optional[str] = None,
+        *, rules=None,
     ) -> Dict[str, Any]:
         """Unified ingestion pipeline: Detect format -> Parse -> Categorize -> Aggregate."""
         is_pdf = filename.lower().endswith(".pdf")
@@ -787,11 +605,13 @@ class BankStatementParser:
             }
 
         # Step 2: Categorization (Hybrid Regex + Groq AI)
-        categorized_txns = await categorizer.categorize_transactions(raw_txns)
+        categorized_txns = await categorizer.categorize_transactions(raw_txns, rules=rules)
 
         # Step 3: Monthly Roll-up Aggregation
         monthly_aggregates = self.aggregate_monthly(categorized_txns)
         verification = self.verify_balance_continuity(categorized_txns)
+        if is_pdf:
+            verification.update(balance_verified=False, status="unavailable", summary="PDF extraction is provisional. Review every row.")
 
         return {
             "status": "success",

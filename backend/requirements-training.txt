@@ -1,0 +1,6 @@
+-r requirements.txt
+datasets==3.2.0
+pyarrow==18.1.0
+transformers==4.47.1
+accelerate==1.2.1
+peft==0.14.0

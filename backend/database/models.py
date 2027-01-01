@@ -115,3 +115,9 @@ class ChatMessage(Base):
 
     def __repr__(self):
         return f"<ChatMessage(user_id={self.user_id}, role={self.role}, metric={self.metric})>"
+
+class MerchantRule(Base):
+    __tablename__ = "merchant_rules"
+    user_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    pattern = Column(String(160), primary_key=True)
+    payload = Column(Text, nullable=False)

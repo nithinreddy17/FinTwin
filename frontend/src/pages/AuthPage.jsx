@@ -37,7 +37,7 @@ export default function AuthPage({ user, setUser, setMonths, demoMonths }) {
   };
 
   const handleFastTrackDemo = () => {
-    setUser({ name: 'Expo Judge / Mentor', email: 'judge@projectexpo.ai' });
+    setUser({ name: 'Expo Judge / Mentor', email: 'judge@projectexpo.ai', isDemo: true });
     localStorage.setItem('fintwinai:token', 'demo-token');
     setMonths(demoMonths.map((item) => ({ ...item, id: `${item.month}-${Math.random()}` })));
     navigate('/dashboard');
